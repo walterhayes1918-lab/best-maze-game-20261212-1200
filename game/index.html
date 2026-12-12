@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>THE MAZE REMEMBERS — a maze that learns your route</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: Inter, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: #0B1026;
+    color: #F2F3FA;
+    overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .blob { position: fixed; border-radius: 50%; filter: blur(90px); opacity: .55; pointer-events: none; }
+  .blob-a { width: 560px; height: 560px; background: #7C5CFF; left: -160px; top: -200px; }
+  .blob-b { width: 520px; height: 520px; background: #22D3EE; right: -140px; bottom: -220px; opacity: .38; }
+  .blob-c { width: 340px; height: 340px; background: #CE5D97; left: 42%; bottom: -180px; opacity: .28; }
+  #stage {
+    position: relative; z-index: 1;
+    width: 1280px; height: 720px; max-width: 100vw; max-height: 100vh;
+    display: flex; gap: 18px; padding: 18px;
+  }
+  .glass {
+    background: rgba(255,255,255,.10);
+    border: 1px solid rgba(255,255,255,.25);
+    border-radius: 20px;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  }
+  #board-wrap { position: relative; flex: 1 1 auto; overflow: hidden; }
+  #board { display: block; width: 100%; height: 100%; }
+  #hud { width: 308px; flex: 0 0 308px; padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 14px; }
+  #hud h1 { font-size: 27px; font-weight: 800; letter-spacing: .14em; line-height: 1.18; }
+  #hud h1 .accent { color: #22D3EE; }
+  .tagline { font-size: 13.5px; line-height: 1.5; color: rgba(242,243,250,.82); }
+  .tagline b { color: #FFB86B; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 10px 12px; }
+  .stat .label { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: rgba(242,243,250,.6); }
+  .stat .value { font-size: 22px; font-weight: 800; margin-top: 2px; }
+  .stat .value small { font-size: 13px; color: rgba(242,243,250,.55); font-weight: 600; }
+  #learn-box { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 12px; }
+  #learn-box .row { display: flex; justify-content: space-between; align-items: baseline; }
+  #learn-box .label { font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; color: rgba(242,243,250,.6); }
+  #learn-count { font-size: 15px; font-weight: 800; color: #FF8A7A; }
+  #learn-track { height: 9px; border-radius: 99px; background: rgba(255,255,255,.14); margin-top: 9px; overflow: hidden; }
+  #learn-fill { height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #FFB86B, #FF5A4E); transition: width .18s ease; }
+  #message { min-height: 42px; font-size: 14px; line-height: 1.45; color: #FFE3B3; }
+  #message.warn { color: #FF9A8A; font-weight: 700; }
+  .legend { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: rgba(242,243,250,.85); }
+  .legend div { display: flex; align-items: center; gap: 9px; }
+  .swatch { width: 18px; height: 18px; border-radius: 5px; flex: 0 0 18px; border: 1px solid rgba(255,255,255,.3); }
+  .sw-heat { background: radial-gradient(circle, #FFD28A 0%, #FF7A3D 55%, rgba(255,60,40,.15) 100%); }
+  .sw-crack { background: #2A1430; box-shadow: inset 0 0 0 2px #FF5A4E; }
+  .sw-thorn { background: linear-gradient(135deg, #5E2A6E, #A02F6F); }
+  .sw-shard { background: #22D3EE; transform: rotate(45deg) scale(.72); border-radius: 3px; }
+  .sw-door { background: linear-gradient(180deg, #FFD98A, #D9A441); }
+  .keys { margin-top: auto; font-size: 12px; line-height: 1.75; color: rgba(242,243,250,.66); }
+  .keys b { color: #F2F3FA; background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.22);
+            border-radius: 6px; padding: 0 6px; font-weight: 700; }
+  .overlay {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center; z-index: 3;
+    background: rgba(8,10,28,.44);
+  }
+  .overlay.show { display: flex; }
+  .panel { width: 560px; max-width: 88%; padding: 36px 42px; text-align: center; }
+  .panel h2 { font-size: 40px; font-weight: 800; letter-spacing: .12em; line-height: 1.15; }
+  .panel h2 .accent { color: #22D3EE; }
+  .panel p { margin-top: 14px; font-size: 15.5px; line-height: 1.6; color: rgba(242,243,250,.88); }
+  .panel p b { color: #FFB86B; }
+  .panel .big-rating { font-size: 84px; font-weight: 800; color: #FFD98A; line-height: 1.05; text-shadow: 0 0 34px rgba(255,190,80,.55); }
+  .btn {
+    margin-top: 24px; display: inline-block; cursor: pointer; border: none;
+    font: 800 16px Inter, sans-serif; letter-spacing: .08em; color: #0B1026;
+    background: linear-gradient(90deg, #22D3EE, #7C5CFF); color: #fff;
+    padding: 14px 34px; border-radius: 99px;
+    box-shadow: 0 12px 32px rgba(124,92,255,.5);
+  }
+  .btn:hover { filter: brightness(1.12); }
+</style>
+</head>
+<body>
+<div class="blob blob-a"></div><div class="blob blob-b"></div><div class="blob blob-c"></div>
+
+<div id="stage">
+  <div id="board-wrap" class="glass">
+    <canvas id="board" width="920" height="684"></canvas>
+
+    <div class="overlay" id="ov-title">
+      <div class="panel glass">
+        <h2>THE MAZE<br><span class="accent">REMEMBERS</span></h2>
+        <p>Escape the maze — but it <b>learns your route</b>. Every corridor you
+           walk heats up, and the hottest one gets <b>sealed with thorns</b>.</p>
+        <p>Collect <b>3 memory shards ◆</b> to unlock the golden door.
+           Mislead it with fake routes, or press <b>SPACE</b> to make it forget.</p>
+        <p style="font-size:13px;color:rgba(242,243,250,.65)">Arrows / WASD move · click or swipe · R restart · M mute</p>
+        <button class="btn" id="btn-start">ENTER THE MAZE</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="ov-clear">
+      <div class="panel glass">
+        <h2 id="clear-title">LEVEL CLEAR</h2>
+        <p id="clear-text"></p>
+        <button class="btn" id="btn-next">DEEPER →</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="ov-win">
+      <div class="panel glass">
+        <h2>YOU ESCAPED<br><span class="accent">ITS MEMORY</span></h2>
+        <div class="big-rating" id="win-rating">S</div>
+        <p id="win-text"></p>
+        <button class="btn" id="btn-again">PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <aside id="hud" class="glass">
+    <div>
+      <h1>THE MAZE<br><span class="accent">REMEMBERS</span></h1>
+      <p class="tagline" style="margin-top:8px">It learns the corridors you love — then <b>seals them shut</b>.</p>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Level</div><div class="value" id="st-level">1<small> / 3</small></div></div>
+      <div class="stat"><div class="label">Steps</div><div class="value" id="st-steps">0</div></div>
+      <div class="stat"><div class="label">Shards ◆</div><div class="value" id="st-shards">0<small> / 3</small></div></div>
+      <div class="stat"><div class="label">Forget ✦</div><div class="value" id="st-forget">2</div></div>
+    </div>
+    <div id="learn-box">
+      <div class="row"><span class="label">Maze learns in</span><span id="learn-count">14 steps</span></div>
+      <div id="learn-track"><div id="learn-fill"></div></div>
+    </div>
+    <div id="message">Find the three shards. Watch where your feet glow.</div>
+    <div class="legend">
+      <div><span class="swatch sw-heat"></span> Your footprints — hotter = more walked</div>
+      <div><span class="swatch sw-crack"></span> Cracking — seals in a few steps!</div>
+      <div><span class="swatch sw-thorn"></span> Thorn wall — sealed forever</div>
+      <div><span class="swatch sw-shard"></span> Memory shard — collect all 3</div>
+      <div><span class="swatch sw-door"></span> Exit door — opens with 3 shards</div>
+    </div>
+    <div class="keys">
+      <b>←↑↓→</b> / <b>WASD</b> / click / swipe — move<br>
+      <b>SPACE</b> forget (+5) · <b>R</b> restart · <b>M</b> mute
+    </div>
+  </aside>
+</div>
+
+<script>
+"use strict";
+/* ================= THE MAZE REMEMBERS =================
+   Core rule: every tile you step on gains heat. On a fixed cadence the
+   maze studies your heat map and permanently seals your most-walked
+   corridor with thorns — always leaving a fair path (BFS-checked). */
+
+const LEVELS = [
+  { w: 15, h: 11, learnEvery: 14 },
+  { w: 19, h: 13, learnEvery: 11 },
+  { w: 23, h: 15, learnEvery: 9  },
+];
+const FORGETS_PER_LEVEL = 2;
+const FORGET_STEP_COST = 5;
+const WARN_STEPS = 3;
+
+const params = new URLSearchParams(location.search);
+const SHOT = params.get("shot"); // title | play | warn | win (frozen states for screenshots)
+const SEED = params.has("seed") ? (parseInt(params.get("seed"), 10) >>> 0)
+           : SHOT ? 7
+           : (Math.random() * 1e9) >>> 0;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const key = (x, y) => x + "," + y;
+const DIRS = [[1,0],[-1,0],[0,1],[0,-1]];
+
+/* ---------- maze generation (recursive backtracker + loops) ---------- */
+function generateMaze(w, h, rng) {
+  const grid = Array.from({ length: h }, () => new Array(w).fill(1)); // 1 = wall
+  const stack = [[1, 1]];
+  grid[1][1] = 0;
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const options = [];
+    for (const [dx, dy] of DIRS) {
+      const nx = cx + dx * 2, ny = cy + dy * 2;
+      if (nx > 0 && ny > 0 && nx < w - 1 && ny < h - 1 && grid[ny][nx] === 1) options.push([dx, dy]);
+    }
+    if (!options.length) { stack.pop(); continue; }
+    const [dx, dy] = options[(rng() * options.length) | 0];
+    grid[cy + dy][cx + dx] = 0;
+    grid[cy + dy * 2][cx + dx * 2] = 0;
+    stack.push([cx + dx * 2, cy + dy * 2]);
+  }
+  // Knock out some walls to create loops — alternate routes the maze can
+  // force you onto when it seals your favourite corridor.
+  let loops = Math.floor(w * h * 0.055);
+  let guard = 0;
+  while (loops > 0 && guard++ < 400) {
+    const x = 1 + ((rng() * (w - 2)) | 0);
+    const y = 1 + ((rng() * (h - 2)) | 0);
+    if (grid[y][x] !== 1) continue;
+    const horiz = grid[y][x - 1] === 0 && grid[y][x + 1] === 0;
+    const vert  = grid[y - 1][x] === 0 && grid[y + 1][x] === 0;
+    if (horiz !== vert) { grid[y][x] = 0; loops--; }
+  }
+  return grid;
+}
+
+/* ---------- BFS helpers ---------- */
+function bfs(grid, sealed, sx, sy, extraBlocked) {
+  const h = grid.length, w = grid[0].length;
+  const dist = new Map([[key(sx, sy), 0]]);
+  const prev = new Map();
+  const queue = [[sx, sy]];
+  for (let i = 0; i < queue.length; i++) {
+    const [x, y] = queue[i];
+    const d = dist.get(key(x, y));
+    for (const [dx, dy] of DIRS) {
+      const nx = x + dx, ny = y + dy, k = key(nx, ny);
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      if (grid[ny][nx] === 1 || sealed.has(k) || k === extraBlocked || dist.has(k)) continue;
+      dist.set(k, d + 1);
+      prev.set(k, key(x, y));
+      queue.push([nx, ny]);
+    }
+  }
+  return { dist, prev };
+}
+function pathTo(prev, sx, sy, tx, ty) {
+  const path = [];
+  let cur = key(tx, ty);
+  if (cur !== key(sx, sy) && !prev.has(cur)) return null;
+  while (cur !== key(sx, sy)) {
+    const [x, y] = cur.split(",").map(Number);
+    path.push([x, y]);
+    cur = prev.get(cur);
+  }
+  return path.reverse();
+}
+
+/* ---------- game state ---------- */
+const S = {
+  mode: "title",           // title | play | clear | win
+  level: 1, grid: null, w: 0, h: 0,
+  player: { x: 1, y: 1 }, px: 1, py: 1, facing: 1, squash: 0,
+  start: { x: 1, y: 1 }, exit: { x: 1, y: 1 },
+  shards: [],              // {x,y,taken}
+  heat: new Map(), sealed: new Set(),
+  countdown: 0, warnTile: null, skipCycle: false,
+  forgets: FORGETS_PER_LEVEL,
+  steps: 0, totalSteps: 0, totalSeals: 0, forgetUsed: 0,
+  message: "", messageWarn: false,
+  particles: [], simAuto: false, frozen: false,
+};
+
+function setMessage(text, warn) {
+  S.message = text; S.messageWarn = !!warn;
+  const el = document.getElementById("message");
+  el.textContent = text;
+  el.className = warn ? "warn" : "";
+}
+
+function newLevel(n) {
+  const cfg = LEVELS[n - 1];
+  const rng = mulberry32((SEED ^ (n * 1013904223)) >>> 0);
+  S.level = n; S.w = cfg.w; S.h = cfg.h;
+  S.grid = generateMaze(cfg.w, cfg.h, rng);
+  S.start = { x: 1, y: 1 };
+  S.player = { x: 1, y: 1 }; S.px = 1; S.py = 1; S.facing = 1;
+  S.heat = new Map([[key(1, 1), 1]]);
+  S.sealed = new Set();
+  S.countdown = cfg.learnEvery;
+  S.warnTile = null; S.skipCycle = false;
+  S.forgets = FORGETS_PER_LEVEL;
+  S.steps = 0;
+  S.particles = [];
+
+  const { dist } = bfs(S.grid, S.sealed, 1, 1, null);
+  let far = { x: 1, y: 1 }, farD = -1;
+  const floors = [];
+  for (let y = 0; y < cfg.h; y++) for (let x = 0; x < cfg.w; x++) {
+    if (S.grid[y][x] !== 0) continue;
+    const d = dist.get(key(x, y));
+    if (d === undefined) continue;
+    floors.push({ x, y, d });
+    if (d > farD) { farD = d; far = { x, y }; }
+  }
+  S.exit = far;
+  // Shards: far from start, spread apart, never on the exit.
+  const candidates = floors
+    .filter(f => f.d >= Math.floor(farD * 0.38) && !(f.x === far.x && f.y === far.y))
+    .sort((a, b) => b.d - a.d);
+  S.shards = [];
+  for (const c of candidates) {
+    if (S.shards.length >= 3) break;
+    if (S.shards.every(s => Math.abs(s.x - c.x) + Math.abs(s.y - c.y) >= 5)) {
+      S.shards.push({ x: c.x, y: c.y, taken: false });
+    }
+  }
+  for (const c of candidates) { // fallback if spread rule starved us
+    if (S.shards.length >= 3) break;
+    if (!S.shards.some(s => s.x === c.x && s.y === c.y)) S.shards.push({ x: c.x, y: c.y, taken: false });
+  }
+  setMessage(n === 1
+    ? "Find the three shards. Watch where your feet glow."
+    : "Deeper. It learns faster here — every " + cfg.learnEvery + " steps.");
+  refreshHud();
+}
+
+function shardsTaken() { return S.shards.filter(s => s.taken).length; }
+
+/* ---------- the learning rule ---------- */
+function stillFair(extraBlocked) {
+  // After sealing `extraBlocked`, every untaken shard and the exit must
+  // remain reachable from the player. No dead games, ever.
+  const { dist } = bfs(S.grid, S.sealed, S.player.x, S.player.y, extraBlocked);
+  for (const s of S.shards) if (!s.taken && !dist.has(key(s.x, s.y))) return false;
+  return dist.has(key(S.exit.x, S.exit.y));
+}
+
+function chooseWarnTile() {
+  const { dist } = bfs(S.grid, S.sealed, S.player.x, S.player.y, null);
+  const candidates = [];
+  for (const [k, heat] of S.heat) {
+    if (heat < 2 || S.sealed.has(k)) continue;               // only truly-loved corridors
+    const [x, y] = k.split(",").map(Number);
+    if (x === S.player.x && y === S.player.y) continue;
+    if (x === S.exit.x && y === S.exit.y) continue;
+    if (x === S.start.x && y === S.start.y) continue;
+    if (S.shards.some(s => !s.taken && s.x === x && s.y === y)) continue;
+    candidates.push({ x, y, heat, d: dist.get(k) ?? 999 });
+  }
+  if (!candidates.length) return null;
+  // Among the very hottest tiles, the maze picks the one whose loss hurts
+  // most: the seal that adds the longest detour to your next objective.
+  // It does not just remember — it counter-plans.
+  const maxHeat = Math.max(...candidates.map(c => c.heat));
+  const objectiveDist = (distMap) => {
+    let best = Infinity;
+    for (const s of S.shards) if (!s.taken) best = Math.min(best, distMap.get(key(s.x, s.y)) ?? Infinity);
+    if (best === Infinity) best = distMap.get(key(S.exit.x, S.exit.y)) ?? Infinity;
+    return best;
+  };
+  const baseCost = objectiveDist(dist);
+  let chosen = null, chosenPain = -Infinity;
+  for (const c of candidates.filter(c => c.heat === maxHeat).slice(0, 20)) {
+    if (!stillFair(key(c.x, c.y))) continue;
+    const { dist: after } = bfs(S.grid, S.sealed, S.player.x, S.player.y, key(c.x, c.y));
+    const pain = objectiveDist(after) - baseCost;
+    if (pain > chosenPain || (pain === chosenPain && chosen && c.d < chosen.d)) {
+      chosen = c; chosenPain = pain;
+    }
+  }
+  return chosen;
+}
+
+function learningTick() {
+  S.countdown--;
+  if (S.countdown === WARN_STEPS && !S.warnTile) {
+    const target = chooseWarnTile();
+    if (target) {
+      S.warnTile = target;
+      setMessage("⚠ It is learning… the cracking corridor seals in " + WARN_STEPS + " steps!", true);
+      sfx.warn();
+    } else {
+      S.skipCycle = true;
+      setMessage("It studied your footprints… and found nothing to learn.", false);
+    }
+  }
+  if (S.countdown <= 0) {
+    if (S.warnTile) {
+      const t = S.warnTile;
+      const occupied = t.x === S.player.x && t.y === S.player.y;
+      if (!occupied && stillFair(key(t.x, t.y))) {
+        S.sealed.add(key(t.x, t.y));
+        S.totalSeals++;
+        burst(t.x, t.y, ["#CE5D97", "#7C5CFF", "#FF8A7A"], 26);
+        setMessage("🌵 Sealed! A corridor you loved is thorns now.", true);
+        sfx.seal();
+      } else {
+        setMessage("You slipped its lesson — the seal missed.", false);
+      }
+    }
+    S.warnTile = null;
+    S.skipCycle = false;
+    S.countdown = LEVELS[S.level - 1].learnEvery;
+  }
+}
+
+/* ---------- movement ---------- */
+function tryMove(dx, dy, instant) {
+  const nx = S.player.x + dx, ny = S.player.y + dy;
+  if (nx < 0 || ny < 0 || nx >= S.w || ny >= S.h) return false;
+  if (S.grid[ny][nx] === 1 || S.sealed.has(key(nx, ny))) { if (!instant) sfx.bump(); return false; }
+  if (dx !== 0) S.facing = dx;
+  S.player = { x: nx, y: ny };
+  if (instant) { S.px = nx; S.py = ny; }
+  S.squash = 1;
+  S.steps++; S.totalSteps++;
+  S.heat.set(key(nx, ny), (S.heat.get(key(nx, ny)) || 0) + 1);
+  if (!instant) sfx.step();
+
+  for (const s of S.shards) {
+    if (!s.taken && s.x === nx && s.y === ny) {
+      s.taken = true;
+      burst(nx, ny, ["#22D3EE", "#BFF3FF", "#7C5CFF"], 30);
+      setMessage(shardsTaken() >= 3
+        ? "✦ All shards! The golden door is open — run!"
+        : "◆ Shard " + shardsTaken() + " of 3. It noticed that route…", false);
+      if (!instant) sfx.shard();
+    }
+  }
+  if (nx === S.exit.x && ny === S.exit.y && shardsTaken() >= 3) {
+    completeLevel(instant);
+    refreshHud();
+    return true;
+  }
+  learningTick();
+  refreshHud();
+  return true;
+}
+
+function useForget() {
+  if (S.mode !== "play" || S.frozen || S.forgets <= 0) return;
+  S.forgets--; S.forgetUsed++;
+  S.heat = new Map([[key(S.player.x, S.player.y), 1]]);
+  S.warnTile = null; S.skipCycle = false;
+  S.countdown = LEVELS[S.level - 1].learnEvery;
+  S.steps += FORGET_STEP_COST; S.totalSteps += FORGET_STEP_COST;
+  burst(S.player.x, S.player.y, ["#BFF3FF", "#FFFFFF", "#22D3EE"], 22);
+  setMessage("✦ Forgotten. Your footprints fade — for now. (+" + FORGET_STEP_COST + " steps)", false);
+  sfx.forget();
+  refreshHud();
+}
+
+function rating() {
+  const s = S.totalSteps;
+  if (s <= 150) return "S";
+  if (s <= 185) return "A";
+  if (s <= 240) return "B";
+  return "C";
+}
+
+function completeLevel(instant) {
+  burst(S.exit.x, S.exit.y, ["#FFD98A", "#22D3EE", "#CE5D97", "#FFFFFF"], 60);
+  if (!instant) sfx.win();
+  if (S.level < 3) {
+    if (S.simAuto) { newLevel(S.level + 1); return; }
+    S.mode = "clear";
+    document.getElementById("clear-title").textContent = "LEVEL " + S.level + " CLEAR";
+    document.getElementById("clear-text").innerHTML =
+      "It sealed <b>" + S.totalSeals + "</b> corridor(s) behind you. " +
+      "Next maze is bigger — and it learns every <b>" + LEVELS[S.level].learnEvery + "</b> steps.";
+    showOverlay("ov-clear");
+  } else {
+    S.mode = "win";
+    document.getElementById("win-rating").textContent = rating();
+    document.getElementById("win-text").innerHTML =
+      "<b>" + S.totalSteps + "</b> steps · <b>" + S.totalSeals + "</b> corridors sealed against you · " +
+      "forgot <b>" + S.forgetUsed + "</b> time(s).<br>" +
+      (rating() === "S" ? "It barely learned a thing. Masterful misdirection."
+       : rating() === "C" ? "It knows your every habit now. Walk stranger paths."
+       : "A clean escape — but it remembers more than you think.");
+    setMessage("✦ You escaped its memory.", false);
+    showOverlay("ov-win");
+  }
+}
+
+/* ---------- HUD ---------- */
+function refreshHud() {
+  document.getElementById("st-level").innerHTML = S.level + "<small> / 3</small>";
+  document.getElementById("st-steps").textContent = S.totalSteps;
+  document.getElementById("st-shards").innerHTML = shardsTaken() + "<small> / 3</small>";
+  document.getElementById("st-forget").textContent = S.forgets;
+  const every = LEVELS[S.level - 1].learnEvery;
+  document.getElementById("learn-count").textContent =
+    S.warnTile ? "SEALING IN " + S.countdown + "!" : S.countdown + " steps";
+  document.getElementById("learn-fill").style.width =
+    Math.round(((every - S.countdown) / every) * 100) + "%";
+}
+function showOverlay(id) {
+  for (const o of document.querySelectorAll(".overlay")) o.classList.remove("show");
+  if (id) document.getElementById(id).classList.add("show");
+}
+
+/* ---------- particles ---------- */
+function burst(tx, ty, colors, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = 0.02 + Math.random() * 0.09;
+    S.particles.push({
+      x: tx + 0.5, y: ty + 0.5,
+      vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.03,
+      life: 1, decay: 0.012 + Math.random() * 0.02,
+      color: colors[(Math.random() * colors.length) | 0],
+      r: 2 + Math.random() * 3.5,
+    });
+  }
+}
+
+/* ---------- audio (synthesised, no files) ---------- */
+const sfx = (() => {
+  let ctx = null, muted = false;
+  function tone(freq, dur, type, gain, slideTo) {
+    if (muted) return;
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type || "sine"; o.frequency.value = freq;
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + dur);
+      g.gain.setValueAtTime(gain || 0.08, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+      o.connect(g).connect(ctx.destination);
+      o.start(); o.stop(ctx.currentTime + dur);
+    } catch (e) { /* audio is a garnish, never a blocker */ }
+  }
+  return {
+    step:   () => tone(210 + Math.random() * 60, 0.07, "triangle", 0.035),
+    bump:   () => tone(90, 0.09, "square", 0.03),
+    warn:   () => { tone(880, 0.14, "sawtooth", 0.045); setTimeout(() => tone(880, 0.14, "sawtooth", 0.045), 160); },
+    seal:   () => tone(160, 0.42, "sawtooth", 0.11, 42),
+    shard:  () => { tone(1046, 0.16, "sine", 0.07); setTimeout(() => tone(1568, 0.22, "sine", 0.07), 90); },
+    forget: () => tone(1200, 0.4, "sine", 0.06, 300),
+    win:    () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.3, "triangle", 0.08), i * 130)),
+    toggleMute: () => { muted = !muted; return muted; },
+  };
+})();
+
+/* ---------- rendering ---------- */
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+
+function layout() {
+  const W = canvas.width, H = canvas.height;
+  const tile = Math.floor(Math.min((W - 56) / S.w, (H - 56) / S.h));
+  return { tile, ox: (W - tile * S.w) / 2, oy: (H - tile * S.h) / 2 };
+}
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw(now) {
+  const { tile, ox, oy } = layout();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // floor plate
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 30; ctx.shadowOffsetY = 14;
+  rr(ox - 12, oy - 12, tile * S.w + 24, tile * S.h + 24, 18);
+  ctx.fillStyle = "rgba(16,20,48,.88)"; ctx.fill();
+  ctx.restore();
+  rr(ox - 12, oy - 12, tile * S.w + 24, tile * S.h + 24, 18);
+  ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.lineWidth = 1; ctx.stroke();
+
+  // floor tiles + heat footprints
+  for (let y = 0; y < S.h; y++) for (let x = 0; x < S.w; x++) {
+    if (S.grid[y][x] === 1) continue;
+    const px = ox + x * tile, py = oy + y * tile;
+    ctx.fillStyle = (x + y) % 2 ? "rgba(255,255,255,.045)" : "rgba(255,255,255,.02)";
+    ctx.fillRect(px, py, tile, tile);
+    // faint memory-rune dot grid so empty floor still has texture
+    ctx.fillStyle = "rgba(150,170,255,.10)";
+    ctx.beginPath();
+    ctx.arc(px + tile / 2, py + tile / 2, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    const heat = S.heat.get(key(x, y)) || 0;
+    if (heat > 0 && !S.sealed.has(key(x, y))) {
+      const t = Math.min(1, heat / 4);
+      const g = ctx.createRadialGradient(px + tile/2, py + tile/2, 1, px + tile/2, py + tile/2, tile * 0.72);
+      g.addColorStop(0, "rgba(255," + Math.round(215 - 130 * t) + "," + Math.round(120 - 80 * t) + "," + (0.35 + 0.55 * t) + ")");
+      g.addColorStop(1, "rgba(255,70,40,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(px - tile * 0.2, py - tile * 0.2, tile * 1.4, tile * 1.4);
+      // footprint dot
+      ctx.beginPath();
+      ctx.arc(px + tile/2, py + tile/2, Math.max(2, tile * (0.09 + 0.05 * t)), 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(255,240,210," + (0.5 + 0.5 * t) + ")";
+      ctx.fill();
+    }
+  }
+
+  // exit door
+  {
+    const px = ox + S.exit.x * tile, py = oy + S.exit.y * tile;
+    const open = shardsTaken() >= 3;
+    const pulse = 0.75 + 0.25 * Math.sin(now / 380);
+    ctx.save();
+    ctx.shadowColor = open ? "rgba(255,205,90,.95)" : "rgba(255,205,90,.35)";
+    ctx.shadowBlur = (open ? 26 : 12) * pulse;
+    rr(px + tile * 0.1, py + tile * 0.04, tile * 0.8, tile * 0.94, tile * 0.12);
+    const g = ctx.createLinearGradient(px, py, px, py + tile);
+    g.addColorStop(0, open ? "#FFE9AE" : "#C9A75A");
+    g.addColorStop(1, open ? "#E8A93D" : "#8A6E33");
+    ctx.fillStyle = g; ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = open ? "#FFF7DE" : "rgba(60,44,14,.85)";
+    rr(px + tile * 0.2, py + tile * 0.14, tile * 0.6, tile * 0.8, tile * 0.08); ctx.fill();
+    // door seam + knob so it reads as a door, not a pill
+    ctx.strokeStyle = open ? "rgba(180,120,30,.8)" : "rgba(255,220,150,.55)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px + tile / 2, py + tile * 0.14);
+    ctx.lineTo(px + tile / 2, py + tile * 0.94);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px + tile * 0.62, py + tile * 0.56, tile * 0.055, 0, Math.PI * 2);
+    ctx.fillStyle = open ? "#B4781E" : "#FFD98A"; ctx.fill();
+    if (!open) { // lock
+      ctx.beginPath();
+      ctx.arc(px + tile/2, py + tile * 0.52, tile * 0.13, 0, Math.PI * 2);
+      ctx.fillStyle = "#3A2C10"; ctx.fill();
+      ctx.fillRect(px + tile/2 - 2, py + tile * 0.52, 4, tile * 0.16);
+    }
+  }
+
+  // shards
+  for (const s of S.shards) {
+    if (s.taken) continue;
+    const cx = ox + (s.x + 0.5) * tile, cy = oy + (s.y + 0.5) * tile + Math.sin(now / 420 + s.x) * tile * 0.06;
+    const r = tile * 0.3;
+    ctx.save();
+    ctx.translate(cx, cy); ctx.rotate(now / 900);
+    ctx.shadowColor = "rgba(34,211,238,.95)"; ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.moveTo(0, -r); ctx.lineTo(r * 0.62, 0); ctx.lineTo(0, r); ctx.lineTo(-r * 0.62, 0);
+    ctx.closePath();
+    ctx.fillStyle = "#22D3EE"; ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.55); ctx.lineTo(r * 0.34, 0); ctx.lineTo(0, r * 0.55); ctx.lineTo(-r * 0.34, 0);
+    ctx.closePath();
+    ctx.fillStyle = "#D9FAFF"; ctx.fill();
+    ctx.restore();
+  }
+
+  // warn tile — red cracks, pulsing
+  if (S.warnTile) {
+    const { x, y } = S.warnTile;
+    const px = ox + x * tile, py = oy + y * tile;
+    const pulse = 0.55 + 0.45 * Math.sin(now / 130);
+    ctx.save();
+    ctx.shadowColor = "rgba(255,60,45,.9)"; ctx.shadowBlur = 20 * pulse;
+    rr(px + 2, py + 2, tile - 4, tile - 4, 7);
+    ctx.fillStyle = "rgba(120,18,28," + (0.45 + 0.3 * pulse) + ")"; ctx.fill();
+    ctx.strokeStyle = "rgba(255,90,70," + (0.6 + 0.4 * pulse) + ")";
+    ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#FFD9D2"; ctx.lineWidth = 1.8; ctx.lineCap = "round";
+    const cx = px + tile/2, cy = py + tile/2;
+    // jagged fracture lines radiating from the centre
+    const fractures = [
+      [[0,0],[-0.16,-0.1],[-0.24,-0.3],[-0.42,-0.38]],
+      [[0,0],[0.14,-0.14],[0.1,-0.32],[0.28,-0.44]],
+      [[0,0],[0.2,0.08],[0.34,0.02],[0.44,0.2]],
+      [[0,0],[-0.1,0.18],[-0.26,0.22],[-0.36,0.42]],
+      [[0,0],[0.06,0.22],[0.2,0.34],[0.16,0.46]],
+      [[0,0],[-0.22,0.02],[-0.4,-0.06]],
+    ];
+    ctx.beginPath();
+    for (const line of fractures) {
+      ctx.moveTo(cx + line[0][0] * tile, cy + line[0][1] * tile);
+      for (let i = 1; i < line.length; i++) {
+        ctx.lineTo(cx + line[i][0] * tile, cy + line[i][1] * tile);
+      }
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFE9E4"; ctx.fill();
+    // countdown badge
+    ctx.beginPath();
+    ctx.arc(px + tile - 3, py + 3, 11, 0, Math.PI * 2);
+    ctx.fillStyle = "#FF5A4E"; ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.font = "800 13px Inter, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(Math.max(0, S.countdown)), px + tile - 3, py + 4);
+    ctx.restore();
+  }
+
+  // thorn walls (sealed)
+  for (const k of S.sealed) {
+    const [x, y] = k.split(",").map(Number);
+    const px = ox + x * tile, py = oy + y * tile;
+    ctx.save();
+    rr(px + 1, py + 1, tile - 2, tile - 2, 6);
+    const g = ctx.createLinearGradient(px, py, px + tile, py + tile);
+    g.addColorStop(0, "#33163F"); g.addColorStop(1, "#1D0B28");
+    ctx.fillStyle = g; ctx.fill();
+    ctx.strokeStyle = "rgba(206,93,151,.55)"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.clip();
+    ctx.fillStyle = "#A02F6F";
+    const spikes = 4;
+    for (let i = 0; i < spikes; i++) {
+      const bx = px + (i + 0.5) * (tile / spikes);
+      ctx.beginPath();
+      ctx.moveTo(bx - tile * 0.09, py + tile);
+      ctx.lineTo(bx + (i % 2 ? 3 : -3), py + tile * (0.08 + (i % 3) * 0.12));
+      ctx.lineTo(bx + tile * 0.09, py + tile);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = "rgba(255,140,190,.85)";
+    for (let i = 0; i < spikes; i++) {
+      const bx = px + (i + 0.5) * (tile / spikes);
+      ctx.beginPath();
+      ctx.moveTo(bx - tile * 0.045, py + tile);
+      ctx.lineTo(bx + (i % 2 ? 3 : -3), py + tile * (0.08 + (i % 3) * 0.12));
+      ctx.lineTo(bx + tile * 0.045, py + tile);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // walls — blocks with top highlight and drop shadow
+  for (let y = 0; y < S.h; y++) for (let x = 0; x < S.w; x++) {
+    if (S.grid[y][x] !== 1) continue;
+    const px = ox + x * tile, py = oy + y * tile;
+    ctx.fillStyle = "rgba(0,0,0,.38)";
+    rr(px + 1, py + 4, tile - 2, tile - 2, 6); ctx.fill();
+    const g = ctx.createLinearGradient(px, py, px, py + tile);
+    g.addColorStop(0, "#3D4478"); g.addColorStop(0.55, "#2B3160"); g.addColorStop(1, "#1E2347");
+    rr(px + 1, py + 1, tile - 2, tile - 4, 6);
+    ctx.fillStyle = g; ctx.fill();
+    ctx.fillStyle = "rgba(190,200,255,.4)";
+    rr(px + 3, py + 2, tile - 6, 3, 2); ctx.fill();
+  }
+
+  // particles
+  for (const p of S.particles) {
+    ctx.beginPath();
+    ctx.arc(ox + p.x * tile, oy + p.y * tile, p.r * p.life, 0, Math.PI * 2);
+    ctx.globalAlpha = Math.max(0, p.life);
+    ctx.fillStyle = p.color; ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // the little traveller
+  {
+    const cx = ox + (S.px + 0.5) * tile;
+    const bob = Math.sin(now / 300) * tile * 0.03;
+    const cy = oy + (S.py + 0.5) * tile + bob;
+    const r = tile * 0.41;
+    const sq = 1 + S.squash * 0.16;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(S.facing * sq, 2 - sq > 0 ? 1 / sq : 1);
+    ctx.shadowColor = "rgba(255,214,140,.95)"; ctx.shadowBlur = 22;
+    // cloak
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.05);
+    ctx.quadraticCurveTo(r * 1.05, -r * 0.2, r * 0.82, r * 0.95);
+    ctx.quadraticCurveTo(0, r * 0.68, -r * 0.82, r * 0.95);
+    ctx.quadraticCurveTo(-r * 1.05, -r * 0.2, 0, -r * 1.05);
+    const g = ctx.createLinearGradient(0, -r, 0, r);
+    g.addColorStop(0, "#FFE3B3"); g.addColorStop(1, "#FF9A5C");
+    ctx.fillStyle = g; ctx.fill();
+    ctx.shadowBlur = 0;
+    // hood shadow + eyes
+    ctx.beginPath();
+    ctx.arc(r * 0.1, -r * 0.38, r * 0.46, 0, Math.PI * 2);
+    ctx.fillStyle = "#2A1B3D"; ctx.fill();
+    ctx.fillStyle = "#D9FAFF";
+    ctx.shadowColor = "rgba(160,240,255,1)"; ctx.shadowBlur = 8;
+    for (const ex of [-0.06, 0.3]) {
+      ctx.beginPath();
+      ctx.arc(r * ex, -r * 0.4, r * 0.13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+    // scarf band
+    ctx.beginPath();
+    ctx.ellipse(r * 0.02, r * 0.16, r * 0.62, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#7C5CFF"; ctx.fill();
+    // lantern
+    ctx.beginPath();
+    ctx.arc(r * 0.78, r * 0.34, r * 0.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#FFD98A";
+    ctx.shadowColor = "rgba(255,205,90,1)"; ctx.shadowBlur = 16;
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function frame(now) {
+  // glide toward the logical tile
+  S.px += (S.player.x - S.px) * 0.32;
+  S.py += (S.player.y - S.py) * 0.32;
+  if (Math.abs(S.player.x - S.px) < 0.01) S.px = S.player.x;
+  if (Math.abs(S.player.y - S.py) < 0.01) S.py = S.player.y;
+  S.squash *= 0.82;
+  for (const p of S.particles) {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.004; p.life -= p.decay;
+  }
+  S.particles = S.particles.filter(p => p.life > 0);
+  draw(now);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- input ---------- */
+const KEYMAP = {
+  ArrowUp: [0,-1], ArrowDown: [0,1], ArrowLeft: [-1,0], ArrowRight: [1,0],
+  w: [0,-1], s: [0,1], a: [-1,0], d: [1,0],
+  W: [0,-1], S: [0,1], A: [-1,0], D: [1,0],
+};
+document.addEventListener("keydown", (e) => {
+  if (S.frozen) return;
+  if (e.key === " " || e.code === "Space") {
+    e.preventDefault();
+    if (S.mode === "title") startGame();
+    else useForget();
+    return;
+  }
+  if (e.key === "m" || e.key === "M") {
+    setMessage(sfx.toggleMute() ? "Muted." : "Sound on.", false);
+    return;
+  }
+  if (e.key === "r" || e.key === "R") { restart(); return; }
+  if (e.key === "Enter") {
+    if (S.mode === "title") startGame();
+    else if (S.mode === "clear") nextLevel();
+    else if (S.mode === "win") restart();
+    return;
+  }
+  const dir = KEYMAP[e.key];
+  if (dir && S.mode === "play") {
+    e.preventDefault();
+    tryMove(dir[0], dir[1], false);
+  }
+});
+
+let touchStart = null;
+canvas.addEventListener("pointerdown", (e) => { touchStart = [e.clientX, e.clientY]; });
+canvas.addEventListener("pointerup", (e) => {
+  if (S.frozen || S.mode !== "play" || !touchStart) return;
+  const dx = e.clientX - touchStart[0], dy = e.clientY - touchStart[1];
+  touchStart = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) > 24) {
+    if (Math.abs(dx) > Math.abs(dy)) tryMove(Math.sign(dx), 0, false);
+    else tryMove(0, Math.sign(dy), false);
+    return;
+  }
+  // tap: step toward the tapped tile if adjacent-ish
+  const rect = canvas.getBoundingClientRect();
+  const { tile, ox, oy } = layout();
+  const tx = Math.floor(((e.clientX - rect.left) * (canvas.width / rect.width) - ox) / tile);
+  const ty = Math.floor(((e.clientY - rect.top) * (canvas.height / rect.height) - oy) / tile);
+  const ddx = tx - S.player.x, ddy = ty - S.player.y;
+  if (Math.abs(ddx) + Math.abs(ddy) === 1) tryMove(ddx, ddy, false);
+  else if (Math.abs(ddx) >= Math.abs(ddy) && ddx !== 0) tryMove(Math.sign(ddx), 0, false);
+  else if (ddy !== 0) tryMove(0, Math.sign(ddy), false);
+});
+
+function startGame() {
+  S.totalSteps = 0; S.totalSeals = 0; S.forgetUsed = 0;
+  newLevel(1);
+  S.mode = "play";
+  showOverlay(null);
+}
+function nextLevel() {
+  newLevel(S.level + 1);
+  S.mode = "play";
+  showOverlay(null);
+}
+function restart() {
+  if (S.mode === "title") return;
+  startGame();
+}
+document.getElementById("btn-start").addEventListener("click", startGame);
+document.getElementById("btn-next").addEventListener("click", nextLevel);
+document.getElementById("btn-again").addEventListener("click", startGame);
+
+/* ---------- scripted bot (drives the real move logic for shot states) ---------- */
+function botStepToward(tx, ty) {
+  const { prev } = bfs(S.grid, S.sealed, S.player.x, S.player.y, null);
+  const path = pathTo(prev, S.player.x, S.player.y, tx, ty);
+  if (!path || !path.length) return false;
+  const [nx, ny] = path[0];
+  return tryMove(nx - S.player.x, ny - S.player.y, true);
+}
+function nearestShard() {
+  const { dist } = bfs(S.grid, S.sealed, S.player.x, S.player.y, null);
+  let best = null, bestD = Infinity;
+  for (const s of S.shards) {
+    if (s.taken) continue;
+    const d = dist.get(key(s.x, s.y));
+    if (d !== undefined && d < bestD) { bestD = d; best = s; }
+  }
+  return best;
+}
+
+function setupShot(kind) {
+  S.frozen = true;
+  S.totalSteps = 0; S.totalSeals = 0; S.forgetUsed = 0;
+  newLevel(1);
+  if (kind === "title") {
+    S.mode = "title";
+    showOverlay("ov-title");
+    return;
+  }
+  S.mode = "play";
+  showOverlay(null);
+  if (kind === "play") {
+    for (let i = 0; i < 220 && shardsTaken() < 1; i++) {
+      const s = nearestShard();
+      if (!s || !botStepToward(s.x, s.y)) break;
+    }
+    for (let i = 0; i < 5; i++) {
+      const s = nearestShard();
+      if (!s) break;
+      const { dist } = bfs(S.grid, S.sealed, S.player.x, S.player.y, null);
+      if ((dist.get(key(s.x, s.y)) ?? 0) <= 3) break; // stay at exactly 1 shard
+      if (!botStepToward(s.x, s.y)) break;
+    }
+  } else if (kind === "warn") {
+    // Collect a shard, retrace the hot corridor, repeat — until the maze
+    // has sealed one corridor AND is cracking the next. Real state only.
+    let phase = "shard";
+    for (let i = 0; i < 900; i++) {
+      if (S.sealed.size >= 1 && S.warnTile) break;
+      if (phase === "shard") {
+        const s = nearestShard();
+        if (!s || shardsTaken() >= 2) { phase = "home"; continue; }
+        if (!botStepToward(s.x, s.y)) phase = "home";
+        else if (shardsTaken() >= 1 && i > 4) phase = "home";
+      } else {
+        if (S.player.x === S.start.x && S.player.y === S.start.y) { phase = "shard"; continue; }
+        if (!botStepToward(S.start.x, S.start.y)) phase = "shard";
+      }
+    }
+    S.particles = []; // freeze clean; one small burst marks the fresh seal
+    if (S.sealed.size >= 1) {
+      const [sx, sy] = [...S.sealed][0].split(",").map(Number);
+      burst(sx, sy, ["#CE5D97", "#FF8A7A", "#7C5CFF"], 10);
+    }
+  } else if (kind === "win") {
+    S.simAuto = true;
+    for (let i = 0; i < 6000 && S.mode !== "win"; i++) {
+      const s = nearestShard();
+      const target = s || S.exit;
+      if (!botStepToward(target.x, target.y)) break;
+    }
+    S.simAuto = false;
+    if (S.mode !== "win") { // never show a broken frame
+      S.mode = "win";
+      document.getElementById("win-rating").textContent = rating();
+      document.getElementById("win-text").textContent =
+        S.totalSteps + " steps · " + S.totalSeals + " corridors sealed against you.";
+      showOverlay("ov-win");
+    }
+  }
+  if (kind !== "warn") S.particles = [];
+  S.px = S.player.x; S.py = S.player.y;
+  refreshHud();
+}
+
+/* ---------- boot ---------- */
+newLevel(1);
+if (SHOT) setupShot(SHOT);
+else { S.mode = "title"; showOverlay("ov-title"); }
+refreshHud();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
